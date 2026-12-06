@@ -53,7 +53,11 @@ Trigger tool.end: { on: 'tool.end', outcome: 'ok' | 'error', tool?, command?, pa
 Known limits: a classic PreToolUse hook's deny with its own reason can't be
 told from an error and still shows oops; a Bash timeout may end with the same
 "aborted" marker as an Esc and count as interrupted; and any tool, MCP tools
-included, can print a refusal prefix and so hide its own oops.
+included, can print a refusal prefix and so hide its own oops. Since 2.1.337,
+Clawd's matching `tool.call` hook turns off a served call's live output and
+Code Mode's wait for a stopped result; no matcher can skip them (a served
+call can be any tool and its input says nothing of it), so this stands as a
+known limit, revisited only if it bothers the person.
 
 | Reaction | Trigger | Lasts | Priority |
 | --- | --- | --- | --- |

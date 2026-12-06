@@ -34,33 +34,58 @@ export function toolStart(e: { tool: string; tool_use_id: string }): ToolStart {
 // A refusal at the permission prompt and an Esc reach a tool.call hook as
 // errors like any other: core keeps what tells them apart (toolDenialKind)
 // on its own side. Only the text the model reads says which it was, so these
-// are copied from the Claude Code 2.1.296 bundle and re-verified after every
-// update (AGENTS.md).
+// are copied from the Claude Code bundle (2.1.296, and the ones 2.1.337
+// added) and re-verified after every update (AGENTS.md).
 
 // How a refusal's text starts: No at the prompt (with or without a reason
 // typed for Claude), its cancel, a deny rule or a mode or safety check that
-// refuses, and a classic PreToolUse hook's deny when it gives no reason.
+// refuses, and a classic PreToolUse hook's deny when it gives no reason. Since
+// 2.1.337 also a safety monitor's block, and a call that needed the person's
+// answer in a turn they did not open.
 export const REFUSED_PREFIXES = [
   "The user doesn't want to proceed with this tool use",
   "The user doesn't want to take this action right now",
   'Permission to use ',
   'Permission for this ',
   'Hook PreToolUse:',
+  'A safety monitor blocked this turn',
+  'This call was denied and did not run',
 ] as const
 
 // How the engine answers a call an abort dropped, or cut before it answered.
+// Since 2.1.337 also a call that never ran or never finished with nobody
+// refusing it: an approval that went unanswered, a message that overtook it,
+// a script that had returned, a copied session, a session that ended.
 export const INTERRUPTED_PREFIXES = [
   '[Request interrupted by user',
   '[Tool call skipped:',
   '[Tool call did not complete:',
   '[Tool call interrupted:',
+  '[Tool call not completed:',
+  '[Tool call not run:',
+  '[Tool call not made:',
+  '[Tool call result not in this copy:',
+  '[Request interrupted:',
 ] as const
 
 // How Bash ends the output of a command an abort cut while it ran.
 export const ABORTED_SUFFIX = '<error>Command was aborted before completion</error>'
 
 // Core wraps some error texts in this before the model reads them.
-const unwrapped = (text: string) => text.trim().replace(/^<tool_use_error>/, '').replace(/<\/tool_use_error>$/, '')
+const WRAPPER_OPEN = '<tool_use_error>'
+const WRAPPER_CLOSE = '</tool_use_error>'
+
+// The line 2.1.337 puts first in a refusal whose reason quotes content other
+// people wrote into an artifact; the refusal's own words follow it.
+const AUTHORED_BY_OTHERS = '<artifact-content-authored-by-others/>\n'
+
+function unwrapped(text: string): string {
+  let inner = text.trim()
+  if (inner.startsWith(WRAPPER_OPEN)) inner = inner.slice(WRAPPER_OPEN.length)
+  if (inner.endsWith(WRAPPER_CLOSE)) inner = inner.slice(0, -WRAPPER_CLOSE.length)
+  if (inner.startsWith(AUTHORED_BY_OTHERS)) inner = inner.slice(AUTHORED_BY_OTHERS.length)
+  return inner
+}
 
 // How a result that is not a hook's deny ended, read from the whole text:
 // a refusal names itself at the start, where a long typed reason would push

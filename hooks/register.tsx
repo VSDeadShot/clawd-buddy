@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { EngineState } from '../types'
+import type { MoodEngineState } from '../types'
 import { fits } from './fit.ts'
 import { perchRows } from './layout.ts'
 import { holdAt, initialState, nextWake, reduce } from './mood-engine.ts'
@@ -15,13 +15,17 @@ import { toolEnd, toolStart } from './signals.ts'
 // .catch passes through if Clawd's own code throws.
 
 // The mood engine's state. Held by the host, so a hot reload keeps the mood.
-const engineState = atom({ plugin: 'clawd-buddy', key: 'engine' } as const, initialState(IDLE.id) as EngineState)
+const engineState = atom({ plugin: 'clawd-buddy', key: 'engine' } as const, initialState(IDLE.id) as MoodEngineState)
 
 // The frame of the shown mood, read while drawing, so a write redraws the
 // perch alone.
 const frameIndex = atom({ plugin: 'clawd-buddy', key: 'frame' } as const, 0)
 
 const moodOf = (id: string): MoodRow => MOODS.find(row => row.id === id) ?? IDLE
+
+// Every tool but the two whose move to the background a matching hook turns
+// off.
+const WATCHED_TOOLS = /^(?!(?:WebFetch|WebSearch)$)/
 
 // The mood whose frames are running. Starts unset in every load, so the
 // first signal after a hot reload starts its frames again.
@@ -38,7 +42,7 @@ let wakeTimer: Timer | undefined
 
 // The engine's state as the last signal left it, kept here so a frame tick
 // reads its mood's age without waiting on the host.
-let latest: EngineState | undefined
+let latest: MoodEngineState | undefined
 
 // Each frame's hold is read as the frame starts, at `at`: the time the mood
 // came on screen plus the holds since. So a mood that runs long speeds up
@@ -61,7 +65,7 @@ function startFrames($: EngineInterface, mood: MoodRow, now: number) {
   schedule(0, now)
 }
 
-function armWake($: EngineInterface, state: EngineState, now: number) {
+function armWake($: EngineInterface, state: MoodEngineState, now: number) {
   wakeTimer?.cancel()
   wakeTimer = undefined
   const at = nextWake(MOODS, state, now)
@@ -101,19 +105,25 @@ export const register: Register = on => {
     return result
   }).catch(($, e, next) => next(e))
 
+  // Subagents' and teammates' turns and calls carry an agentId; Clawd follows
+  // the main loop.
   on('turn.start', ($, e, next) => {
+    if (e.agentId !== undefined) return next(e)
     void dispatch($, { kind: 'turn.start' }).catch(() => {})
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // Subagents' turns and calls carry an agentId; Clawd follows the main loop.
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     if (e.agentId === undefined) void dispatch($, { kind: 'turn.complete', reason: e.reason }).catch(() => {})
     return result
   }).catch(($, e, next) => next(e))
 
-  on('tool.call', async ($, e, next) => {
+  // Since 2.1.337 a tool.call hook that may match WebFetch or WebSearch, even
+  // a pass-through one, keeps the call from moving to the background. Clawd
+  // never slows Claude Code down, so his matcher leaves both out and he
+  // forgoes reacting to them.
+  on('tool.call', { tool: WATCHED_TOOLS }, async ($, e, next) => {
     if (e.agentId !== undefined) return next(e)
     const started = toolStart(e)
     void dispatch($, started).catch(() => {})
@@ -139,9 +149,14 @@ export const register: Register = on => {
 
   // The perch: three rows at the right end of the band above the prompt,
   // never a pane. Desktop and the other surfaces keep the engine's own band
-  // in v1.
+  // in v1, and a band the person collapsed is left to the engine too.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.surface !== 'terminal' || e.props.hasSurvey || !fits(e.props.bodyColumns, e.props.maxRows)) {
+    if (
+      e.surface !== 'terminal' ||
+      e.props.hasSurvey ||
+      e.props.isCollapsed ||
+      !fits(e.props.bodyColumns, e.props.maxRows)
+    ) {
       return next(e)
     }
 

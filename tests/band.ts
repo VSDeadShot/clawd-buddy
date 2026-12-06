@@ -26,12 +26,15 @@ export const LABEL = (word: string) => new RegExp(`^${word}$`)
 export const SESSION = { cwd: '/work', surface: 'terminal' as const, isInteractive: true }
 
 // The AbovePrompt band as the engine would hand it to the plugin.
-export function band(overrides: { hasSurvey?: boolean; bodyColumns?: number; maxRows?: number } = {}) {
+export function band(
+  overrides: { hasSurvey?: boolean; isCollapsed?: boolean; bodyColumns?: number; maxRows?: number } = {},
+) {
   return {
     plugin: PLUGIN,
     component: 'AbovePrompt' as const,
     props: {
       hasSurvey: overrides.hasSurvey ?? false,
+      isCollapsed: overrides.isCollapsed ?? false,
       isWorking: false,
       maxRows: overrides.maxRows ?? 20,
       bodyColumns: overrides.bodyColumns ?? 100,

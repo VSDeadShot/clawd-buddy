@@ -14,7 +14,7 @@ export type ActiveMood = { id: string; until: MoodUntil; since?: number }
 
 // The mood engine's state: the sticky mood underneath, the moods active over
 // it, when the last signal came, and the mood shown as of that signal.
-export type EngineState = {
+export type MoodEngineState = {
   sticky: string
   active: ActiveMood[]
   lastSignalAt: number
@@ -23,6 +23,6 @@ export type EngineState = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'clawd-buddy': { frame: Frame; engine: EngineState }
+    'clawd-buddy': { frame: Frame; engine: MoodEngineState }
   }
 }

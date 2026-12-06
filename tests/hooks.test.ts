@@ -177,6 +177,49 @@ describe('moods follow the session live', () => {
     await ui.unmount()
   })
 
+  // Since 2.1.337 any tool.call hook that may match WebFetch or WebSearch
+  // keeps the call from moving to the background. Clawd never slows Claude
+  // Code down, so his hook leaves both alone, even when they fail.
+  const WEB_CALLS = [
+    { tool: 'WebFetch' as const, tool_use_id: 'call-web-1', url: 'https://example.com', prompt: 'summarise' },
+    { tool: 'WebSearch' as const, tool_use_id: 'call-web-2', query: 'clawd', mode: 'standard' as const },
+  ]
+  for (const call of WEB_CALLS) {
+    test(`a ${call.tool} call never reaches Clawd, so its failure is no oops`, async ($, on) => {
+      const clock = mock.clock(on)
+      engine(on)
+      on('tool.call', () => ({ isError: true as const, result: 'fetch failed', text: 'fetch failed' }))
+      await $.session.start(SESSION)
+      const ui = await $.ui.mount({ ...band(), surface: 'terminal' })
+      await $.turn.start(TURN)
+
+      await $.tool.call(call)
+      await clock.settle()
+      expect(await ui.find({ type: 'Text', text: LABEL('oops') }), 'Clawd did not hear the call').toBeUndefined()
+      expect(await ui.find({ type: 'Text', text: LABEL('thinking') }), 'still thinking').toBeDefined()
+      await ui.unmount()
+    })
+  }
+
+  // Since 2.1.337 turn.start fires for subagents' and teammates' turns too.
+  // Only the main loop's turn.complete ends a turn mood, so a background
+  // agent starting after the main turn must not set Clawd thinking.
+  test('a subagent’s turn starting after the main turn ends leaves Clawd idle', async ($, on) => {
+    const clock = mock.clock(on)
+    engine(on)
+    await $.session.start(SESSION)
+    const ui = await $.ui.mount({ ...band(), surface: 'terminal' })
+    await $.turn.start(TURN)
+    await $.turn.complete(ANSWERED)
+    await clock.settle()
+
+    await $.turn.start({ ...TURN, turnId: 't2', agentId: 'helper-1' })
+    await clock.settle()
+    expect(await ui.find({ type: 'Text', text: LABEL('idle') }), 'still resting').toBeDefined()
+    expect(await ui.find({ type: 'Text', text: LABEL('thinking') }), 'the subagent’s turn is not his').toBeUndefined()
+    await ui.unmount()
+  })
+
   test('thinking runs its 8 frames every 140 ms on one timer and loops', async ($, on) => {
     const clock = mock.clock(on)
     engine(on)

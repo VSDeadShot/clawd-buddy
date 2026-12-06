@@ -1,7 +1,22 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { TESTS_FAILED, TEXT_KEPT, toolEnd, toolStart } from '../hooks/signals.ts'
-import { ABORTED_OUTPUT, DECLINED, INTERRUPTED, RULE_DENIED, coreError, declinedSaying } from './results.ts'
+import {
+  ABORTED_OUTPUT,
+  APPROVAL_EXPIRED,
+  DECLINED,
+  INTERRUPTED,
+  NEEDS_ANSWER,
+  NOT_IN_THIS_COPY,
+  NOT_MADE,
+  NOT_RUN,
+  NO_APPROVAL_SURFACE_QUOTING_OTHERS,
+  RULE_DENIED,
+  SAFETY_MONITOR,
+  SESSION_ENDED,
+  coreError,
+  declinedSaying,
+} from './results.ts'
 
 const BASH = { tool: 'Bash', tool_use_id: 'call-1', command: 'npm test' }
 const START = toolStart(BASH)
@@ -105,6 +120,40 @@ describe('a call the person refused or stopped is no error', () => {
   test('a real failure that only mentions a refusal is still an error', async () => {
     const log = `FAIL prompt.test.ts\n  expected "${DECLINED.text}"\n1 failed`
     expect(outcomeOf(coreError(log)), 'the phrase mid-output is not a refusal').toBe('error')
+  })
+})
+
+describe('the texts Claude Code 2.1.337 added are no error either', () => {
+  test('an approval request that expired with no answer', async () => {
+    expect(outcomeOf(APPROVAL_EXPIRED), '[Tool call not completed: …').toBe('interrupted')
+  })
+
+  test('a call the person’s message overtook before they were asked', async () => {
+    expect(outcomeOf(NOT_RUN), '[Tool call not run: …').toBe('interrupted')
+  })
+
+  test('a script’s call made after the script returned', async () => {
+    expect(outcomeOf(NOT_MADE), '[Tool call not made: …').toBe('interrupted')
+  })
+
+  test('a call whose result a copied session never got', async () => {
+    expect(outcomeOf(NOT_IN_THIS_COPY), '[Tool call result not in this copy: …').toBe('interrupted')
+  })
+
+  test('an agent cut short because the session ended', async () => {
+    expect(outcomeOf(SESSION_ENDED), '[Request interrupted: …').toBe('interrupted')
+  })
+
+  test('a call a safety monitor cancelled', async () => {
+    expect(outcomeOf(SAFETY_MONITOR), 'A safety monitor blocked this turn …').toBe('denied')
+  })
+
+  test('a call that needs the person’s answer when nobody may be there', async () => {
+    expect(outcomeOf(NEEDS_ANSWER), 'This call was denied and did not run …').toBe('denied')
+  })
+
+  test('a refusal led by the line that marks content others wrote', async () => {
+    expect(outcomeOf(NO_APPROVAL_SURFACE_QUOTING_OTHERS), 'the marker line is not part of the message').toBe('denied')
   })
 })
 

@@ -1,14 +1,17 @@
 # AGENTS.md
 
 clawd-buddy is a Claude Code function-hooks plugin (built against Claude Code
-2.1.296): a small Clawd perched above the prompt who reacts to session events.
+2.1.296, checked against 2.1.337 with validate, tsc and the tests): a small
+Clawd perched above the prompt who reacts to session events.
 This folder is the plugin root.
 
 ## The hook rule
 
 Every hook passes `next(e)`'s result through unchanged and never returns a
 decision of its own. Clawd watches; he never approves, denies, blocks,
-rewrites or delays anything.
+rewrites or delays anything, and never slows down or hides Claude Code's own
+output. That wins over any mood: a hook whose mere presence changes how a call
+runs is narrowed or dropped, even at the cost of a reaction.
 
 Never hook the approval path, not even read-only:
 
@@ -20,8 +23,11 @@ Never hook the approval path, not even read-only:
 Hooks that may be used, all pass-through:
 
 - `session.start`, `session.end`
-- `turn.start`, `turn.complete`
-- `tool.call`
+- `turn.start`, `turn.complete` (a subagent's or teammate's turn, with
+  `e.agentId`, passes straight through: Clawd follows the main loop)
+- `tool.call`, with a matcher that leaves out WebFetch and WebSearch: since
+  2.1.337 any hook that may match them, even a pass-through one, keeps them
+  from moving to the background
 - `classic.Notification`, `classic.CwdChanged`, `classic.PreCompact`
 - the plugin's own `$.clock` timers
 
@@ -90,7 +96,13 @@ the folder. To lay it without an interactive session:
 CLAUDE_CODE_PLUGIN_DIR_WATCH=1 claude -p --plugin-dir . --model haiku "Reply with the single word ok."
 ```
 
-Refusal/interrupt prefixes in hooks/signals.ts are copied from the Claude Code bundle (2.1.296); after every Claude Code update, re-verify them against the new bundle along with validate/tsc/tests.
+Without a session, the same API types are in the plugin-authoring skill's
+folder once the skill loads (`types/claude-code.d.ts`, built-in tools
+included); copy it to `.claude-plugin/types/claude-code/index.d.ts` and leave
+`claude-code-tools/index.d.ts` as an empty `export {}`, or the tools are
+declared twice.
+
+Refusal/interrupt prefixes in hooks/signals.ts are copied from the Claude Code bundle (2.1.296, plus those 2.1.337 added); after every Claude Code update, re-verify them against the new bundle along with validate/tsc/tests.
 
 ## Checks before every commit
 
@@ -101,6 +113,11 @@ claude plugin validate .
 npx --yes -p typescript@5.9.3 tsc -p tsconfig.json
 claude plugin test .
 ```
+
+On 2.1.337, validate also type-checks each file under `hooks/` and `tests/`
+with its own settings, which lack the repo's `allowImportingTsExtensions`, so
+it prints a TS5097 warning for every `.ts` import path. Those are expected and
+leave it passing. Any other TS warning there is real: tsc should show it too.
 
 Then the isolated check: export the staged tree to an empty folder
 (`git checkout-index -a --prefix=<folder>/`), lay the types there, and run the
